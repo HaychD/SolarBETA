@@ -1,0 +1,625 @@
+﻿using MSPCS.AMF;
+using MSPCS.AMF.Checksum;
+using MSPCS.Extensions;
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Titanium.Web.Proxy;
+using Titanium.Web.Proxy.EventArguments;
+using Titanium.Web.Proxy.Models;
+
+namespace MspDebug.Forms
+{
+    public partial class MainFrm : Form
+    {
+
+        private List<string> bpList;
+        private bool bpEnabled = false;
+        private JsonTreeView reqAmfTree;
+        private JsonTreeView resAmfTree;
+
+        private ProxyServer proxyServer = null;
+        private ExplicitProxyEndPoint explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Any, 8002);
+
+        private Dictionary<int, SolarSession> completedSessionData;
+
+        #region ProxyStuff
+        private void StartProxyServer()
+        {
+            if(proxyServer is null)
+                proxyServer = new ProxyServer()
+                {
+                    ForwardToUpstreamGateway = true
+                };
+
+            proxyServer.ProxyEndPoints.Clear();
+            proxyServer.DisableAllSystemProxies();
+
+            proxyServer.BeforeRequest += ProxyServer_BeforeRequest;
+            proxyServer.BeforeResponse += ProxyServer_BeforeResponse;
+            proxyServer.AfterResponse += ProxyServer_AfterResponse;
+            proxyServer.AddEndPoint(explicitEndPoint);
+            proxyServer.Start();
+
+            proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
+            proxyServer.SetAsSystemHttpsProxy(explicitEndPoint);
+        }
+
+        private void CloseProxyServer()
+        {
+            proxyServer.BeforeRequest -= ProxyServer_BeforeRequest;
+            proxyServer.BeforeResponse -= ProxyServer_BeforeResponse;
+            proxyServer.AfterResponse -= ProxyServer_AfterResponse;
+            proxyServer.Stop();
+            proxyServer.DisableAllSystemProxies();
+        }
+
+        private async Task ProxyServer_BeforeRequest(object sender, SessionEventArgs sess)
+        {
+            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+                return;
+
+            var apiMethod = sess.HttpClient.Request.Url.GetAMFMethod();
+            sess.UserData = new SolarSession()
+            {
+                FullURI = sess.HttpClient.Request.Url,
+                APIMethod = apiMethod,
+                ReqHeaders = sess.HttpClient.Request.Headers,
+                ReqBody = new DesouAMFClient(await sess.GetRequestBody())
+            };
+
+            if(bpEnabled && bpList.Contains(apiMethod))
+            {
+                Invoke((Action)(() =>
+                {
+                    ListViewItem listViewItem = new ListViewItem($"[BP1] {apiMethod}") { Tag = sess };
+                    apiList.Items.Add(listViewItem);
+                    ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
+                }));
+
+                // Pauses the request here till certain buttons are clicked.
+                await ((SolarSession)sess.UserData).ReqBreakpointCompleted.Task;
+
+                // After unpausing the request, check if the data was edited. If so, replace body with the new data.
+                if(((SolarSession)sess.UserData).ReqBody.IsModified() || ((SolarSession)sess.UserData).ReqBody.IsModified(reqJsonTxt.Text))
+                {
+                    ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() }));
+                    sess.SetRequestBody(((SolarSession)sess.UserData).ReqBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Request));
+                }
+
+                return;
+            }
+
+            // If no breakpoints, add request to list anyway
+            ((SolarSession)sess.UserData).ReqBreakpointCompleted.TrySetResult(true);
+            Invoke((Action)(() =>
+            {
+                ListViewItem listViewItem = new ListViewItem($"[AR1] {apiMethod}") { Tag = sess };
+                apiList.Items.Add(listViewItem);
+                ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
+            }));
+        }
+
+        private async Task ProxyServer_BeforeResponse(object sender, SessionEventArgs sess)
+        {
+            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+                return;
+
+            var apiMethod = sess.HttpClient.Request.Url.GetAMFMethod();
+            ((SolarSession)sess.UserData).ResHeaders = sess.HttpClient.Response.Headers;
+            ((SolarSession)sess.UserData).ResBody = new DesouAMFClient(await sess.GetResponseBody());
+
+            if(bpEnabled && bpList.Contains(apiMethod) || !breakRes.Enabled && runComp.Enabled)
+            {
+                Invoke((Action)(() =>
+                {
+                    apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = $"[BP2] {apiMethod}";
+
+                    if(!breakRes.Enabled && runComp.Enabled)
+                    {
+                        HandleHeaderRes(((SolarSession)sess.UserData).SessionIndex);
+                        HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
+                        HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                    }
+                }));
+
+                await ((SolarSession)sess.UserData).ResBreakpointCompleted.Task;
+
+                if(((SolarSession)sess.UserData).ResBody.IsModified() || ((SolarSession)sess.UserData).ResBody.IsModified(resJsonTxt.Text))
+                {
+                    ((SolarSession)sess.UserData).ResBody.UpdateHeader("hashContent", true, new ChecksumCalculator().createChecksum(new object[] { string.IsNullOrEmpty(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"]?.ToString()) ? null : new TicketHeader(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"].ToString()), ((SolarSession)sess.UserData).ResBody.GetJsonObject() }));
+                    sess.SetResponseBody(((SolarSession)sess.UserData).ResBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Response));
+                }
+
+                return;
+            }
+
+            ((SolarSession)sess.UserData).ResBreakpointCompleted.TrySetResult(true);
+
+            MessageBox.Show(((SolarSession)sess.UserData).ResBreakpointCompleted.Task.Status.ToString());
+            Invoke((Action)(() => apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = $"[AR2] {apiMethod}"));
+        }
+
+        private async Task ProxyServer_AfterResponse(object sender, SessionEventArgs sess)
+        {
+            if (!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+                return;
+            
+            Invoke((Action)(() =>
+            {
+                apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
+
+                if(breakPanel.Visible)
+                {
+                    breakPanel.Hide();
+                    breakPanel.Update();
+                }
+            }));
+
+            completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
+            await Task.CompletedTask;
+        }
+        #endregion
+
+        #region HandlerStuff
+        private void HandleEmptyReq()
+        {
+            reqHeadTxt.Text = "";
+            reqAmfTree.LabelEdit = false;
+            reqAmfTree.Nodes.Clear();
+            reqJsonTxt.Text = "";
+
+            selPanel.Show();
+            selPanel.Update();
+        }
+
+        private void HandleEmptyRes()
+        {
+            resHeadTxt.Text = "";
+            resAmfTree.LabelEdit = false;
+            resAmfTree.Nodes.Clear();
+            resJsonTxt.Text = "";
+        }
+
+        private void HandleHeaderReq(int sessionIndex)
+        {
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                reqHeadTxt.Text = $"URL : {sess.FullURI}\n";
+
+                foreach(var headerData in sess.ReqHeaders.Headers)
+                    reqHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
+
+                reqHeadTxt.Text = reqHeadTxt.Text.Remove(reqHeadTxt.TextLength - 1, 1);
+                return;
+            }
+
+            var uSess = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            reqHeadTxt.Text = $"URL : {uSess.FullURI}\n";
+
+            foreach(var headerData in uSess.ReqHeaders.Headers)
+                reqHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
+
+            reqHeadTxt.Text = reqHeadTxt.Text.Remove(reqHeadTxt.TextLength - 1, 1);
+        }
+
+        private void HandleAMFReq(int sessionIndex)
+        {
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                if(breakPanel.Visible)
+                {
+                    breakPanel.Hide();
+                    breakPanel.Update();
+                }
+
+                reqAmfTree.LabelEdit = false;
+                reqAmfTree.SetJsonObject(sess.ReqBody.GetJsonObject());
+                return;
+            }
+
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var isBreakpoint = uData.ReqBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion;
+
+            if(isBreakpoint)
+            {
+                MessageBox.Show(uData.ReqBreakpointCompleted.Task.Status.ToString());
+                breakRes.Enabled = true;
+                runComp.Enabled = true;
+
+                if(!breakPanel.Visible)
+                {
+                    breakPanel.Show();
+                    breakPanel.Update();
+                }
+            }
+
+            reqAmfTree.LabelEdit = isBreakpoint;
+            reqAmfTree.SetJsonObject(uData.ReqBody.GetJsonObject());
+        }
+
+        private void HandleJSONReq(int sessionIndex)
+        {
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                if(breakPanel.Visible)
+                {
+                    breakPanel.Hide();
+                    breakPanel.Update();
+                }
+
+                reqJsonTxt.ReadOnly = true;
+                reqJsonTxt.Text = sess.ReqBody.GetJsonObject().ToString();
+                return;
+            }
+
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+
+            if(uData.ReqBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion)
+            {
+                breakRes.Enabled = true;
+                runComp.Enabled = true;
+            }
+
+            reqJsonTxt.Text = uData.ReqBody.GetJsonObject().ToString();
+            reqJsonTxt.ReadOnly = false;
+            //reqJsonTxt.ReadOnly = uData.ReqHeaders.Headers["Content-type"]?.Value != SolarSession.ContentTypes.APPLICATION_JSON;
+
+            if(!breakPanel.Visible)
+            {
+                breakPanel.Show();
+                breakPanel.Update();
+            }
+        }
+
+        private void HandleHeaderRes(int sessionIndex)
+        {
+            resHeadTxt.Text = "";
+
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                foreach(var headerData in sess.ResHeaders.Headers)
+                    resHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
+
+                resHeadTxt.Text = resHeadTxt.Text.Remove(resHeadTxt.TextLength - 1, 1);
+                return;
+            }
+
+            var uSess = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+
+            if(!(uSess.ResHeaders is null))
+            {
+                foreach(var headerData in uSess.ResHeaders?.Headers)
+                    resHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
+
+                resHeadTxt.Text = resHeadTxt.Text.Remove(resHeadTxt.TextLength - 1, 1);
+            }
+        }
+
+        private void HandleAMFRes(int sessionIndex)
+        {
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                if(breakPanel.Visible)
+                {
+                    breakPanel.Hide();
+                    breakPanel.Update();
+                }
+
+                resAmfTree.LabelEdit = false;
+                resAmfTree.SetJsonObject(sess.ResBody.GetJsonObject());
+                return;
+            }
+
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var isBreakpoint = uData.ResBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion;
+
+            if(isBreakpoint)
+            {
+                breakRes.Enabled = false;
+                runComp.Enabled = true;
+
+                if(!breakPanel.Visible)
+                {
+                    breakPanel.Show();
+                    breakPanel.Update();
+                }
+            }
+
+            resAmfTree.LabelEdit = isBreakpoint;
+            resAmfTree.SetJsonObject(uData.ResBody.GetJsonObject());
+        }
+
+        private void HandleJSONRes(int sessionIndex)
+        {
+            if(completedSessionData.TryGetValue(sessionIndex, out var sess))
+            {
+                if(breakPanel.Visible)
+                {
+                    breakPanel.Hide();
+                    breakPanel.Update();
+                }
+
+                resJsonTxt.ReadOnly = true;
+                resJsonTxt.Text = sess.ResBody.GetJsonObject().ToString();
+                return;
+            }
+
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+
+            if(!(uData.ResBody is null))
+            {
+                if(uData.ResBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion)
+                {
+                    breakRes.Enabled = true;
+                    runComp.Enabled = true;
+                }
+
+                resJsonTxt.Text = uData.ResBody.GetJsonObject().ToString();
+                resJsonTxt.ReadOnly = false;
+                //resJsonTxt.ReadOnly = uData.ResHeaders.Headers["Content-type"]?.Value != SolarSession.ContentTypes.APPLICATION_JSON;
+
+                if(!breakPanel.Visible)
+                {
+                    breakPanel.Show();
+                    breakPanel.Update();
+                }
+
+                return;
+            }
+
+            resJsonTxt.Text = "";
+        }
+        #endregion
+
+        public MainFrm()
+        {
+            CheckForIllegalCrossThreadCalls = false;
+
+            // Initialize tree data
+            reqAmfTree = new JsonTreeView
+            {
+                BackColor = System.Drawing.SystemColors.Control,
+                Dock = DockStyle.Fill,
+                Font = new System.Drawing.Font("Consolas", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0))),
+                Location = new System.Drawing.Point(3, 3),
+                Name = "reqAmfTree",
+                Size = new System.Drawing.Size(595, 170),
+                TabIndex = 0
+            };
+            resAmfTree = new JsonTreeView
+            {
+                BackColor = System.Drawing.SystemColors.Control,
+                Dock = DockStyle.Fill,
+                Font = new System.Drawing.Font("Consolas", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0))),
+                Location = new System.Drawing.Point(3, 3),
+                Name = "resAmfTree",
+                Size = new System.Drawing.Size(576, 168),
+                TabIndex = 1
+            };
+
+            InitializeComponent();
+
+            // Add tree components to the proper controllers
+            reqAmf.Controls.Add(reqAmfTree);
+            resAmf.Controls.Add(resAmfTree);
+
+            bpList = new List<string>();
+            completedSessionData = new Dictionary<int, SolarSession>();
+            solTab.SelectedIndex = 0;
+
+            KeyDown += OnKeyDown;
+        }
+
+        private void OnKeyDown(object sender, KeyEventArgs e)
+        {
+            // Add to breakpoints list
+            if (e.Control && e.KeyCode == Keys.B)
+            {
+                if (apiList.SelectedItems.Count == 1)
+                    if(!bpList.Contains(apiList.SelectedItems[0].Text))
+                    {
+                        bpList.Add(apiList.SelectedItems[0].Text);
+                        MessageBox.Show($"Added API '{apiList.SelectedItems[0].Text}' to breakpoints!");
+                    }
+
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+
+            // Remove from breakpoints list
+            if (e.Control && e.KeyCode == Keys.R)
+            {
+                if (apiList.SelectedItems.Count == 1)
+                    if(bpList.Contains(apiList.SelectedItems[0].Text))
+                    {
+                        bpList.Remove(apiList.SelectedItems[0].Text);
+                        MessageBox.Show($"Removed API '{apiList.SelectedItems[0].Text}' from breakpoints!");
+                    }
+
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        }
+
+        private void label5_Click(object sender, EventArgs e)
+            => solTab.SelectTab("Inspectors");
+
+        private void label7_Click(object sender, EventArgs e)
+            => MessageBox.Show("Coming soon...");
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            StartProxyServer();
+            button1.Enabled = false;
+            button2.Enabled = true;
+        }
+
+        private void button2_Click(object sender, EventArgs e)
+        {
+            CloseProxyServer();
+            button2.Enabled = false;
+            button1.Enabled = true;
+        }
+
+        private void button3_Click(object sender, EventArgs e)
+        {
+            foreach (var item in apiList.Items)
+                if (item is ListViewItem listItem && listItem.Tag is SessionEventArgs args && !(args.UserData is null))
+                {
+                    ((SolarSession)args.UserData).ReqBreakpointCompleted.TrySetResult(true);
+                    ((SolarSession)args.UserData).ResBreakpointCompleted.TrySetResult(true);
+                }
+
+            completedSessionData.Clear();
+            apiList.Items.Clear();
+
+            selPanel.Show();
+            selPanel.Update();
+        }
+
+        private void button4_Click(object sender, EventArgs e)
+        {
+            bpEnabled = true;
+            button4.Enabled = false;
+            button5.Enabled = true;
+        }
+
+        private void button5_Click(object sender, EventArgs e)
+        {
+            bpEnabled = false;
+            button5.Enabled = false;
+            button4.Enabled = true;
+        }
+
+        private void breakRes_Click(object sender, EventArgs e)
+        {
+            if(apiList.SelectedItems.Count == 1)
+            {
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpointCompleted.TrySetResult(true);
+                breakRes.Enabled = false;
+                reqAmfTree.LabelEdit = false;
+                reqJsonTxt.ReadOnly = true;
+            }
+        }
+
+        private void runComp_Click(object sender, EventArgs e)
+        {
+            if(apiList.SelectedItems.Count == 1)
+            {
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpointCompleted.TrySetResult(true);
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ResBreakpointCompleted.TrySetResult(true);
+                breakRes.Enabled = false;
+                runComp.Enabled = false;
+                reqAmfTree.LabelEdit = false;
+                reqJsonTxt.ReadOnly = true;
+                resAmfTree.LabelEdit = false;
+            }
+        }
+
+        private void apiList_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if(apiList.SelectedItems.Count == 1)
+            {
+                var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
+                int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
+                HandleHeaderReq(sessionIndex);
+                HandleHeaderRes(sessionIndex);
+
+                switch(sess.HttpClient.Request.ContentType)
+                {
+                    case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleAMFReq(sessionIndex);
+                        HandleJSONReq(sessionIndex);
+                        break;
+
+                    case SolarSession.ContentTypes.APPLICATION_JSON:
+                        // Reading json apis coming soon...
+                        HandleJSONReq(sessionIndex);
+                        break;
+
+                    default: HandleEmptyReq(); return;
+                }
+
+                switch(sess.HttpClient.Response.ContentType)
+                {
+                    case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleAMFRes(sessionIndex);
+                        HandleJSONRes(sessionIndex);
+                        break;
+
+                    case SolarSession.ContentTypes.APPLICATION_JSON:
+                        HandleJSONRes(sessionIndex);
+                        break;
+
+                    default: HandleEmptyRes(); break;
+                }
+
+                selPanel.Hide();
+                selPanel.Update();
+                return;
+            }
+
+            selPanel.Show();
+            selPanel.Update();
+        }
+
+        private void apiList_DoubleClick(object sender, EventArgs e)
+        {
+            if(apiList.SelectedItems.Count == 1)
+            {
+                var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
+                int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
+                HandleHeaderReq(sessionIndex);
+                HandleHeaderRes(sessionIndex);
+
+                switch(sess.HttpClient.Request.ContentType)
+                {
+                    case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleAMFReq(sessionIndex);
+                        HandleJSONReq(sessionIndex);
+                        reqTab.SelectTab("reqAmf");
+                        break;
+
+                    case SolarSession.ContentTypes.APPLICATION_JSON:
+                        // Reading json apis coming soon...
+                        HandleJSONReq(sessionIndex);
+                        reqTab.SelectTab("reqJson");
+                        break;
+
+                    default: HandleEmptyReq(); return;
+                }
+
+                switch(sess.HttpClient.Response.ContentType)
+                {
+                    case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleAMFRes(sessionIndex);
+                        HandleJSONRes(sessionIndex);
+                        resTab.SelectTab("resAmf");
+                        break;
+
+                    case SolarSession.ContentTypes.APPLICATION_JSON:
+                        HandleJSONRes(sessionIndex);
+                        resTab.SelectTab("resJson");
+                        break;
+
+                    default: HandleEmptyRes(); break;
+                }
+
+                selPanel.Hide();
+                selPanel.Update();
+
+                if(solTab.SelectedTab.Name != "Inspectors")
+                    solTab.SelectTab("Inspectors");
+
+                return;
+            }
+
+            selPanel.Show();
+            selPanel.Update();
+        }
+    }
+}
