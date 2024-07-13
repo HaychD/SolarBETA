@@ -3,6 +3,7 @@ using MSPCS.AMF.Checksum;
 using MSPCS.Extensions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -138,8 +139,6 @@ namespace MspDebug.Forms
             }
 
             ((SolarSession)sess.UserData).ResBreakpointCompleted.TrySetResult(true);
-
-            MessageBox.Show(((SolarSession)sess.UserData).ResBreakpointCompleted.Task.Status.ToString());
             Invoke((Action)(() => apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = $"[AR2] {apiMethod}"));
         }
 
@@ -152,7 +151,7 @@ namespace MspDebug.Forms
             {
                 apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
 
-                if(breakPanel.Visible)
+                if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
                 {
                     breakPanel.Hide();
                     breakPanel.Update();
@@ -226,7 +225,6 @@ namespace MspDebug.Forms
 
             if(isBreakpoint)
             {
-                MessageBox.Show(uData.ReqBreakpointCompleted.Task.Status.ToString());
                 breakRes.Enabled = true;
                 runComp.Enabled = true;
 
@@ -257,22 +255,23 @@ namespace MspDebug.Forms
             }
 
             var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var isBreakpoint = uData.ReqBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion;
 
-            if(uData.ReqBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion)
+            if(isBreakpoint)
             {
                 breakRes.Enabled = true;
                 runComp.Enabled = true;
+
+                if(!breakPanel.Visible)
+                {
+                    breakPanel.Show();
+                    breakPanel.Update();
+                }
             }
 
             reqJsonTxt.Text = uData.ReqBody.GetJsonObject().ToString();
-            reqJsonTxt.ReadOnly = false;
+            reqJsonTxt.ReadOnly = !isBreakpoint;
             //reqJsonTxt.ReadOnly = uData.ReqHeaders.Headers["Content-type"]?.Value != SolarSession.ContentTypes.APPLICATION_JSON;
-
-            if(!breakPanel.Visible)
-            {
-                breakPanel.Show();
-                breakPanel.Update();
-            }
         }
 
         private void HandleHeaderRes(int sessionIndex)
@@ -349,29 +348,23 @@ namespace MspDebug.Forms
             }
 
             var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var isBreakpoint = uData.ResBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion;
 
-            if(!(uData.ResBody is null))
+            if(isBreakpoint)
             {
-                if(uData.ResBreakpointCompleted.Task.Status != TaskStatus.RanToCompletion)
-                {
-                    breakRes.Enabled = true;
-                    runComp.Enabled = true;
-                }
-
-                resJsonTxt.Text = uData.ResBody.GetJsonObject().ToString();
-                resJsonTxt.ReadOnly = false;
-                //resJsonTxt.ReadOnly = uData.ResHeaders.Headers["Content-type"]?.Value != SolarSession.ContentTypes.APPLICATION_JSON;
+                breakRes.Enabled = false;
+                runComp.Enabled = true;
 
                 if(!breakPanel.Visible)
                 {
                     breakPanel.Show();
                     breakPanel.Update();
                 }
-
-                return;
             }
 
-            resJsonTxt.Text = "";
+            resJsonTxt.Text = uData.ResBody.GetJsonObject().ToString();
+            resJsonTxt.ReadOnly = !isBreakpoint;
+            //reqJsonTxt.ReadOnly = uData.ReqHeaders.Headers["Content-type"]?.Value != SolarSession.ContentTypes.APPLICATION_JSON;
         }
         #endregion
 
@@ -621,5 +614,8 @@ namespace MspDebug.Forms
             selPanel.Show();
             selPanel.Update();
         }
+
+        private void MainFrm_FormClosing(object sender, FormClosingEventArgs e)
+            => Process.GetCurrentProcess().Kill();
     }
 }

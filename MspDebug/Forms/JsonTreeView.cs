@@ -32,11 +32,6 @@ namespace MspDebug.Forms
                         else
                             n = node.Nodes.Add($"[{s.Peek().Inc()}] <{(((JObject)tok).ContainsKey("AMF_CLASSNAME") ? "ASObject" : tok.Type.ToString())}>");
                     }
-                    else
-                    {
-                        node.Name += $" <{(((JObject)tok).ContainsKey("AMF_CLASSNAME") ? "ASObject" : tok.Type.ToString())}>";
-                        n = node;
-                    }
                     s.Push(new IndexContainer());
                     foreach (var p in tok.Children<JProperty>())
                         FillTreeView(n, p.Value, s);
@@ -53,9 +48,9 @@ namespace MspDebug.Forms
                                 if (((JObject)tok.Last).ContainsKey("IsArrayCollection"))
                                     n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <ArrayCollection>");
                                 else
-                                    n = node.Nodes.Add($"[{((JProperty)tok.Parent).Name}] <{tok.Type}>");
+                                    n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <{tok.Type}>");
                             else
-                                n = node.Nodes.Add($"[{((JProperty)tok.Parent).Name}] <{tok.Type}>");
+                                n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <{tok.Type}>");
                         }
                         else
                         {
@@ -68,21 +63,6 @@ namespace MspDebug.Forms
                                 n = node.Nodes.Add($"[{s.Peek().Inc()}] <{tok.Type}>");
                         }
                     }
-                    /*else
-                    {
-                        if(tok.Type == JTokenType.Property)
-                            n = node.Nodes.Add($"{((JProperty)tok).Name} <{tok.Type}>");
-                        else
-                        {
-                            if (tok.Last?.Type == JTokenType.Object)
-                                if (((JObject)tok.Last).ContainsKey("IsArrayCollection"))
-                                    n = node.Nodes.Add($"[{s.Peek().Inc()}] <ArrayCollection>");
-                                else
-                                    n = node.Nodes.Add($"[{s.Peek().Inc()}] <{tok.Type}>");
-                            else
-                                n = node.Nodes.Add($"[{s.Peek().Inc()}] <{tok.Type}>");
-                        }
-                    }*/
                     s.Push(new IndexContainer());
                     foreach (var p in tok)
                         FillTreeView(n, p, s);
@@ -96,14 +76,26 @@ namespace MspDebug.Forms
                     if(tok.Parent != null)
                     {
                         if (tok.Parent.Type == JTokenType.Property)
-                            name = $"{((JProperty)tok.Parent).Name} <{tok.Type}> : {value}";
+                            name = $"{((JProperty)tok.Parent).Name} <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
                         else
-                            name = $"[{s.Peek().Inc()}] <{tok.Type}> : {value}";
+                            name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
                     }
                     else
-                        name = $"[{s.Peek().Inc()}] <{tok.Type}> : {value}";
+                        name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
                     // NEW: store a reference to this token
-                    node.Nodes.Add(name).Tag = tok;
+
+                    if(value.Length > 64)
+                    {
+                        TreeNode n = new TreeNode(name)
+                        {
+                            Tag = tok,
+                            ToolTipText = value
+                        };
+
+                        node.Nodes.Add(n);
+                    }
+                    else
+                        node.Nodes.Add(name).Tag = tok;
                 }
             }
         }
@@ -178,11 +170,15 @@ namespace MspDebug.Forms
 
             // set it
             ((JValue)originalToken).Value = newValue?.Value;
+            var serialized = JsonConvert.SerializeObject(((JValue)originalToken).Value);
 
             // reset the value incase the value text changed
             e.CancelEdit = true;
             e.Node.Text = $"{e.Node.Text.Substring(0, indSplit + 3)}" +
-                $"{JsonConvert.SerializeObject(((JValue)originalToken).Value)}";
+                $"{(serialized.Length > 64 ? serialized.Substring(0, 64) + "...\"" : serialized)}";
+
+            if (serialized.Length > 64)
+                e.Node.ToolTipText = serialized;
 
             // fire off notification
             OnJsonObjectChanged?.Invoke(this, EventArgs.Empty);
@@ -199,6 +195,21 @@ namespace MspDebug.Forms
                 s.Push(new ObjectToTreeView.IndexContainer());
                 _object = obj;
                 TreeNode _node = Nodes.Add("Content");
+
+                if(obj.Type == JTokenType.Object)
+                    _node.Text += $" <{(((JObject)obj).ContainsKey("AMF_CLASSNAME") ? "ASObject" : obj.Type.ToString())}>";
+
+                if (obj.Type == JTokenType.Array)
+                    if(obj.Last?.Type == JTokenType.Object)
+                    {
+                        if (((JObject)obj.Last).ContainsKey("IsArrayCollection"))
+                            _node.Text += " <ArrayCollection>";
+                        else
+                            _node.Text += $" <{obj.Type}>";
+                    }
+                    else
+                        _node.Text += $" <{obj.Type}>";
+
                 ObjectToTreeView.FillTreeView(_node, _object, s);
                 _node.Expand();
                 s.Pop();
