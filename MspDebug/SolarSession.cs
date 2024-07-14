@@ -25,8 +25,8 @@ namespace MspDebug
         public DesouAMFClient ReqBody { get; set; }
         public HeaderCollection ResHeaders { get; set; }
         public DesouAMFClient ResBody { get; set; }
-        public TaskCompletionSource<bool> ReqBreakpointCompleted { get; set; } = new TaskCompletionSource<bool>();
-        public TaskCompletionSource<bool> ResBreakpointCompleted { get; set; } = new TaskCompletionSource<bool>();
+        public TaskCompletionSource<bool> ReqBreakpoint { get; set; } = new TaskCompletionSource<bool>();
+        public TaskCompletionSource<bool> ResBreakpoint { get; set; } = new TaskCompletionSource<bool>();
 
         public SolarSession() { }
 
