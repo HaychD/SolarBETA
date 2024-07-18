@@ -22,30 +22,30 @@ namespace MspDebug.Forms
 
             public static void FillTreeView(TreeNode node, JToken tok, Stack<IndexContainer> s)
             {
-                if (tok.Type == JTokenType.Object)
+                if(tok.Type == JTokenType.Object)
                 {
                     TreeNode n = node;
-                    if (tok.Parent != null)
+                    if(tok.Parent != null)
                     {
-                        if (tok.Parent.Type == JTokenType.Property)
+                        if(tok.Parent.Type == JTokenType.Property)
                             n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <{(((JObject)tok).ContainsKey("AMF_CLASSNAME") ? "ASObject" : tok.Type.ToString())}>");
                         else
                             n = node.Nodes.Add($"[{s.Peek().Inc()}] <{(((JObject)tok).ContainsKey("AMF_CLASSNAME") ? "ASObject" : tok.Type.ToString())}>");
                     }
                     s.Push(new IndexContainer());
-                    foreach (var p in tok.Children<JProperty>())
+                    foreach(var p in tok.Children<JProperty>())
                         FillTreeView(n, p.Value, s);
                     s.Pop();
                 }
-                else if (tok.Type == JTokenType.Array)
+                else if(tok.Type == JTokenType.Array)
                 {
                     TreeNode n = node;
-                    if (tok.Parent != null)
+                    if(tok.Parent != null)
                     {
-                        if (tok.Parent.Type == JTokenType.Property)
+                        if(tok.Parent.Type == JTokenType.Property)
                         {
-                            if (tok.Last?.Type == JTokenType.Object)
-                                if (((JObject)tok.Last).ContainsKey("IsArrayCollection"))
+                            if(tok.Last?.Type == JTokenType.Object)
+                                if(((JObject)tok.Last).ContainsKey("IsArrayCollection"))
                                     n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <ArrayCollection>");
                                 else
                                     n = node.Nodes.Add($"{((JProperty)tok.Parent).Name} <{tok.Type}>");
@@ -64,7 +64,7 @@ namespace MspDebug.Forms
                         }
                     }
                     s.Push(new IndexContainer());
-                    foreach (var p in tok)
+                    foreach(var p in tok)
                         FillTreeView(n, p, s);
                     s.Pop();
                 }
@@ -75,7 +75,7 @@ namespace MspDebug.Forms
 
                     if(tok.Parent != null)
                     {
-                        if (tok.Parent.Type == JTokenType.Property)
+                        if(tok.Parent.Type == JTokenType.Property)
                             name = $"{((JProperty)tok.Parent).Name} <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
                         else
                             name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
@@ -111,21 +111,21 @@ namespace MspDebug.Forms
 
         private void OnAfterLabelEdit(object sender, NodeLabelEditEventArgs e)
         {
-            if (string.IsNullOrEmpty(e.Label)) { return; }
+            if(string.IsNullOrEmpty(e.Label)) { return; }
 
             var originalToken = (JToken)e.Node.Tag;
             var newText = e.Label;
 
             // must have separator
             var indSplit = newText.IndexOf(" :");
-            if (indSplit == -1)
+            if(indSplit == -1)
             {
                 e.CancelEdit = true;
                 return;
             }
 
             // front must match original name
-            if (!newText.StartsWith(e.Node.Text.Substring(0, indSplit + 2)))
+            if(!newText.StartsWith(e.Node.Text.Substring(0, indSplit + 2)))
             {
                 e.CancelEdit = true;
                 return;
@@ -133,7 +133,7 @@ namespace MspDebug.Forms
 
             // new text should have value
             var newTextValue = newText.Substring(indSplit + 2).Trim();
-            if (string.IsNullOrWhiteSpace(newTextValue))
+            if(string.IsNullOrWhiteSpace(newTextValue))
             {
                 e.CancelEdit = true;
                 return;
@@ -145,22 +145,22 @@ namespace MspDebug.Forms
             {
                 newValue = JsonConvert.DeserializeObject<JValue>(newTextValue);
             }
-            catch (JsonReaderException)
+            catch(JsonReaderException)
             {
                 e.CancelEdit = true;
                 return;
             }
 
-            // types must match (unless it's null)
+            // types must match(unless it's null)
             {
                 var origType = ((JValue)originalToken).Type;
-                if ((origType == JTokenType.Null) || (newValue.Type == JTokenType.Null))
+                if((origType == JTokenType.Null) ||(newValue.Type == JTokenType.Null))
                 {
                     // we are going to skip this conversion because there is no type
                 }
                 else
                 {
-                    if (origType != newValue.Type)
+                    if(origType != newValue.Type)
                     {
                         e.CancelEdit = true;
                         return;
@@ -177,7 +177,7 @@ namespace MspDebug.Forms
             e.Node.Text = $"{e.Node.Text.Substring(0, indSplit + 3)}" +
                 $"{(serialized.Length > 64 ? serialized.Substring(0, 64) + "...\"" : serialized)}";
 
-            if (serialized.Length > 64)
+            if(serialized.Length > 64)
                 e.Node.ToolTipText = serialized;
 
             // fire off notification
@@ -199,10 +199,10 @@ namespace MspDebug.Forms
                 if(obj.Type == JTokenType.Object)
                     _node.Text += $" <{(((JObject)obj).ContainsKey("AMF_CLASSNAME") ? "ASObject" : obj.Type.ToString())}>";
 
-                if (obj.Type == JTokenType.Array)
+                if(obj.Type == JTokenType.Array)
                     if(obj.Last?.Type == JTokenType.Object)
                     {
-                        if (((JObject)obj.Last).ContainsKey("IsArrayCollection"))
+                        if(((JObject)obj.Last).ContainsKey("IsArrayCollection"))
                             _node.Text += " <ArrayCollection>";
                         else
                             _node.Text += $" <{obj.Type}>";

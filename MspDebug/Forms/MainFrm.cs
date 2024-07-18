@@ -11,6 +11,8 @@ using System.Windows.Forms;
 using Titanium.Web.Proxy;
 using Titanium.Web.Proxy.EventArguments;
 using Titanium.Web.Proxy.Models;
+using System.IO;
+using System.Linq;
 
 namespace MspDebug.Forms
 {
@@ -26,6 +28,7 @@ namespace MspDebug.Forms
         private ExplicitProxyEndPoint explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Any, 8002);
 
         private Dictionary<int, SolarSession> completedSessionData;
+        private const string apiFileName = "bpApis.txt";
 
         #region ProxyStuff
         private void StartProxyServer()
@@ -78,7 +81,7 @@ namespace MspDebug.Forms
                 {
                     ListViewItem listViewItem = new ListViewItem($"[BP1] {apiMethod}") { Tag = sess };
                     apiList.Items.Add(listViewItem);
-                   ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
+                    ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
                 }));
 
                 // Pauses the request here till certain buttons are clicked.
@@ -87,7 +90,7 @@ namespace MspDebug.Forms
                 // After unpausing the request, check if the data was edited. If so, replace body with the new data.
                 if(((SolarSession)sess.UserData).ReqBody.IsModified() ||((SolarSession)sess.UserData).ReqBody.IsModified(reqJsonTxt.Text))
                 {
-                   ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, new ChecksumCalculator().createChecksum(new object[] {((SolarSession)sess.UserData).ReqBody.GetJsonObject() }));
+                    ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() }));
                     sess.SetRequestBody(((SolarSession)sess.UserData).ReqBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Request));
                 }
 
@@ -95,12 +98,12 @@ namespace MspDebug.Forms
             }
 
             // If no breakpoints, add request to list anyway
-           ((SolarSession)sess.UserData).ReqBreakpoint.TrySetResult(true);
+            ((SolarSession)sess.UserData).ReqBreakpoint.TrySetResult(true);
             Invoke((Action)(() =>
             {
                 ListViewItem listViewItem = new ListViewItem($"[AR1] {apiMethod}") { Tag = sess };
                 apiList.Items.Add(listViewItem);
-               ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
+                ((SolarSession)sess.UserData).SessionIndex = apiList.Items.IndexOf(listViewItem);
             }));
         }
 
@@ -110,8 +113,8 @@ namespace MspDebug.Forms
                 return;
 
             var apiMethod = sess.HttpClient.Request.Url.GetAMFMethod();
-           ((SolarSession)sess.UserData).ResHeaders = sess.HttpClient.Response.Headers;
-           ((SolarSession)sess.UserData).ResBody = new DesouAMFClient(await sess.GetResponseBody());
+            ((SolarSession)sess.UserData).ResHeaders = sess.HttpClient.Response.Headers;
+            ((SolarSession)sess.UserData).ResBody = new DesouAMFClient(await sess.GetResponseBody());
 
             if(bpEnabled && bpList.Contains(apiMethod) || !breakRes.Enabled && runComp.Enabled)
             {
@@ -129,9 +132,9 @@ namespace MspDebug.Forms
 
                 await((SolarSession)sess.UserData).ResBreakpoint.Task;
 
-                if(((SolarSession)sess.UserData).ResBody.IsModified() ||((SolarSession)sess.UserData).ResBody.IsModified(resJsonTxt.Text))
+                if(((SolarSession)sess.UserData).ResBody.IsModified() || ((SolarSession)sess.UserData).ResBody.IsModified(resJsonTxt.Text))
                 {
-                   ((SolarSession)sess.UserData).ResBody.UpdateHeader("hashContent", true, new ChecksumCalculator().createChecksum(new object[] { string.IsNullOrEmpty(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"]?.ToString()) ? null : new TicketHeader(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"].ToString()),((SolarSession)sess.UserData).ResBody.GetJsonObject() }));
+                    ((SolarSession)sess.UserData).ResBody.UpdateHeader("hashContent", true, new ChecksumCalculator().createChecksum(new object[] { string.IsNullOrEmpty(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"]?.ToString()) ? null : new TicketHeader(((SolarSession)sess.UserData).ReqBody.GetJsonObject()[0]["Ticket"].ToString()), ((SolarSession)sess.UserData).ResBody.GetJsonObject() }));
                     sess.SetResponseBody(((SolarSession)sess.UserData).ResBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Response));
                 }
 
@@ -149,7 +152,7 @@ namespace MspDebug.Forms
 
             Invoke((Action)(() =>
             {
-                apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text =((SolarSession)sess.UserData).APIMethod;
+                apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
 
                 if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
                 {
@@ -158,7 +161,7 @@ namespace MspDebug.Forms
                 }
             }));
 
-            completedSessionData[((SolarSession)sess.UserData).SessionIndex] =(SolarSession)sess.UserData;
+            completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
             await Task.CompletedTask;
         }
         #endregion
@@ -196,7 +199,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uSess =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uSess = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
             reqHeadTxt.Text = $"URL : {uSess.FullURI}\n";
 
             foreach(var headerData in uSess.ReqHeaders.Headers)
@@ -220,7 +223,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uData =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
             var isBreakpoint = uData.ReqBreakpoint.Task.Status != TaskStatus.RanToCompletion;
 
             if(isBreakpoint)
@@ -254,7 +257,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uData =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
             var isBreakpoint = uData.ReqBreakpoint.Task.Status != TaskStatus.RanToCompletion;
 
             if(isBreakpoint)
@@ -287,7 +290,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uSess =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uSess = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
 
             if(!(uSess.ResHeaders is null))
             {
@@ -313,7 +316,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uData =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
             var isBreakpoint = uData.ResBreakpoint.Task.Status != TaskStatus.RanToCompletion;
 
             if(isBreakpoint)
@@ -347,7 +350,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-            var uData =(SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
+            var uData = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
             var isBreakpoint = uData.ResBreakpoint.Task.Status != TaskStatus.RanToCompletion;
 
             if(isBreakpoint)
@@ -400,7 +403,7 @@ namespace MspDebug.Forms
             reqAmf.Controls.Add(reqAmfTree);
             resAmf.Controls.Add(resAmfTree);
 
-            bpList = new List<string>();
+            bpList = File.Exists(apiFileName) ? new List<string>(File.ReadAllLines(apiFileName).Where(line => !string.IsNullOrEmpty(line) && !string.IsNullOrWhiteSpace(line))) : new List<string>();
             completedSessionData = new Dictionary<int, SolarSession>();
             solTab.SelectedIndex = 0;
 
@@ -463,8 +466,8 @@ namespace MspDebug.Forms
             foreach(var item in apiList.Items)
                 if(item is ListViewItem listItem && listItem.Tag is SessionEventArgs args && !(args.UserData is null))
                 {
-                   ((SolarSession)args.UserData).ReqBreakpoint.TrySetResult(true);
-                   ((SolarSession)args.UserData).ResBreakpoint.TrySetResult(true);
+                    ((SolarSession)args.UserData).ReqBreakpoint.TrySetResult(true);
+                    ((SolarSession)args.UserData).ResBreakpoint.TrySetResult(true);
                 }
 
             completedSessionData.Clear();
@@ -492,7 +495,7 @@ namespace MspDebug.Forms
         {
             if(apiList.SelectedItems.Count == 1)
             {
-               ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpoint.TrySetResult(true);
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpoint.TrySetResult(true);
                 breakRes.Enabled = false;
                 reqAmfTree.LabelEdit = false;
                 reqJsonTxt.ReadOnly = true;
@@ -503,8 +506,8 @@ namespace MspDebug.Forms
         {
             if(apiList.SelectedItems.Count == 1)
             {
-               ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpoint.TrySetResult(true);
-               ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ResBreakpoint.TrySetResult(true);
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ReqBreakpoint.TrySetResult(true);
+                ((SolarSession)((SessionEventArgs)apiList.SelectedItems[0].Tag).UserData).ResBreakpoint.TrySetResult(true);
                 breakRes.Enabled = false;
                 runComp.Enabled = false;
                 reqAmfTree.LabelEdit = false;
@@ -517,7 +520,7 @@ namespace MspDebug.Forms
         {
             if(apiList.SelectedItems.Count == 1)
             {
-                var sess =(SessionEventArgs)apiList.SelectedItems[0].Tag;
+                var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
                 int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
                 HandleHeaderReq(sessionIndex);
                 HandleHeaderRes(sessionIndex);
@@ -564,7 +567,7 @@ namespace MspDebug.Forms
         {
             if(apiList.SelectedItems.Count == 1)
             {
-                var sess =(SessionEventArgs)apiList.SelectedItems[0].Tag;
+                var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
                 int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
                 HandleHeaderReq(sessionIndex);
                 HandleHeaderRes(sessionIndex);
@@ -616,6 +619,15 @@ namespace MspDebug.Forms
         }
 
         private void MainFrm_FormClosing(object sender, FormClosingEventArgs e)
-            => Process.GetCurrentProcess().Kill();
+        {
+            // Save current api list to file.
+            var listStr = "";
+
+            foreach (var api in bpList)
+                listStr += $"{api}\n";
+
+            File.WriteAllText(apiFileName, listStr.Length > 0 ? listStr.Remove(listStr.Length - 1, 1) : listStr);
+            Process.GetCurrentProcess().Kill();
+        }
     }
 }
