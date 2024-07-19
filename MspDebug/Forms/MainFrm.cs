@@ -621,12 +621,7 @@ namespace MspDebug.Forms
         private void MainFrm_FormClosing(object sender, FormClosingEventArgs e)
         {
             // Save current api list to file.
-            var listStr = "";
-
-            foreach (var api in bpList)
-                listStr += $"{api}\n";
-
-            File.WriteAllText(apiFileName, listStr.Length > 0 ? listStr.Remove(listStr.Length - 1, 1) : listStr);
+            File.WriteAllText(apiFileName, bpList.Count > 0 ? string.Join("\n", bpList) : string.Empty);
             Process.GetCurrentProcess().Kill();
         }
     }
