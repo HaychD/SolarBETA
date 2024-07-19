@@ -85,7 +85,7 @@ namespace MspDebug.Forms
                 }));
 
                 // Pauses the request here till certain buttons are clicked.
-                await((SolarSession)sess.UserData).ReqBreakpoint.Task;
+                await ((SolarSession)sess.UserData).ReqBreakpoint.Task;
 
                 // After unpausing the request, check if the data was edited. If so, replace body with the new data.
                 if(((SolarSession)sess.UserData).ReqBody.IsModified() ||((SolarSession)sess.UserData).ReqBody.IsModified(reqJsonTxt.Text))
@@ -130,7 +130,7 @@ namespace MspDebug.Forms
                     }
                 }));
 
-                await((SolarSession)sess.UserData).ResBreakpoint.Task;
+                await ((SolarSession)sess.UserData).ResBreakpoint.Task;
 
                 if(((SolarSession)sess.UserData).ResBody.IsModified() || ((SolarSession)sess.UserData).ResBody.IsModified(resJsonTxt.Text))
                 {
@@ -141,7 +141,7 @@ namespace MspDebug.Forms
                 return;
             }
 
-           ((SolarSession)sess.UserData).ResBreakpoint.TrySetResult(true);
+            ((SolarSession)sess.UserData).ResBreakpoint.TrySetResult(true);
             Invoke((Action)(() => apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = $"[AR2] {apiMethod}"));
         }
 
