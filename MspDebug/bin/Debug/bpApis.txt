@@ -1,0 +1,3 @@
+MovieStarPlanet.WebService.User.AMFUserServiceWeb.Login
+MovieStarPlanet.WebService.UserSession.AMFUserSessionService.LoadActorDetailsExtended
+MovieStarPlanet.WebService.MovieStar.AMFMovieStarService.UpdateClothes

@@ -400,6 +400,8 @@ namespace MspDebug.Forms
             InitializeComponent();
 
             // Add tree components to the proper controllers
+            reqAmfTree.NodeMouseClick += ReqAmfTree_NodeMouseClick;
+            resAmfTree.NodeMouseClick += ResAmfTree_NodeMouseClick;
             reqAmf.Controls.Add(reqAmfTree);
             resAmf.Controls.Add(resAmfTree);
 
@@ -408,6 +410,18 @@ namespace MspDebug.Forms
             solTab.SelectedIndex = 0;
 
             KeyDown += OnKeyDown;
+        }
+
+        private void ResAmfTree_NodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
+        {
+            if(e.Button == MouseButtons.Right)
+                amfContextMenu.Show(resAmfTree, e.Location);
+        }
+
+        private void ReqAmfTree_NodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right)
+                amfContextMenu.Show(reqAmfTree, e.Location);
         }
 
         private void OnKeyDown(object sender, KeyEventArgs e)
@@ -447,18 +461,20 @@ namespace MspDebug.Forms
         private void label7_Click(object sender, EventArgs e)
             => MessageBox.Show("Coming soon...");
 
-        private void button1_Click(object sender, EventArgs e)
+        private async void button1_Click(object sender, EventArgs e)
         {
             StartProxyServer();
             button1.Enabled = false;
             button2.Enabled = true;
+            await Task.CompletedTask;
         }
 
-        private void button2_Click(object sender, EventArgs e)
+        private async void button2_Click(object sender, EventArgs e)
         {
             CloseProxyServer();
             button2.Enabled = false;
             button1.Enabled = true;
+            await Task.CompletedTask;
         }
 
         private void button3_Click(object sender, EventArgs e)
@@ -623,6 +639,24 @@ namespace MspDebug.Forms
             // Save current api list to file.
             File.WriteAllText(apiFileName, bpList.Count > 0 ? string.Join("\n", bpList) : string.Empty);
             Process.GetCurrentProcess().Kill();
+        }
+
+        private void copyAmfValueStrip_Click(object sender, EventArgs e)
+        {
+            if(!(reqAmfTree.SelectedNode is null) || !(reqAmfTree.SelectedNode is null))
+            {
+                var node = reqAmfTree.SelectedNode ?? resAmfTree.SelectedNode;
+
+                if(!(node is null))
+                {
+                    if (node.Text.Length > 64)
+                        Clipboard.SetText(node.ToolTipText);
+                    else
+                        Clipboard.SetText(node.Text.Split(new string[] { ": " }, StringSplitOptions.RemoveEmptyEntries)[1]);
+
+                    MessageBox.Show("Copied to clipboard!");
+                }
+            }
         }
     }
 }

@@ -28,6 +28,7 @@
         /// </summary>
         private void InitializeComponent()
         {
+            this.components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(MainFrm));
             this.splitContainer1 = new System.Windows.Forms.SplitContainer();
             this.apiList = new System.Windows.Forms.ListView();
@@ -65,6 +66,8 @@
             this.button3 = new System.Windows.Forms.Button();
             this.button4 = new System.Windows.Forms.Button();
             this.button5 = new System.Windows.Forms.Button();
+            this.amfContextMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+            this.copyAmfValueStrip = new System.Windows.Forms.ToolStripMenuItem();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer1)).BeginInit();
             this.splitContainer1.Panel1.SuspendLayout();
             this.splitContainer1.Panel2.SuspendLayout();
@@ -84,6 +87,7 @@
             this.resHead.SuspendLayout();
             this.resJson.SuspendLayout();
             this.breakPanel.SuspendLayout();
+            this.amfContextMenu.SuspendLayout();
             this.SuspendLayout();
             // 
             // splitContainer1
@@ -514,6 +518,20 @@
             this.button5.UseVisualStyleBackColor = true;
             this.button5.Click += new System.EventHandler(this.button5_Click);
             // 
+            // amfContextMenu
+            // 
+            this.amfContextMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.copyAmfValueStrip});
+            this.amfContextMenu.Name = "amfContextMenu";
+            this.amfContextMenu.Size = new System.Drawing.Size(134, 26);
+            // 
+            // copyAmfValueStrip
+            // 
+            this.copyAmfValueStrip.Name = "copyAmfValueStrip";
+            this.copyAmfValueStrip.Size = new System.Drawing.Size(180, 22);
+            this.copyAmfValueStrip.Text = "Copy Value";
+            this.copyAmfValueStrip.Click += new System.EventHandler(this.copyAmfValueStrip_Click);
+            // 
             // MainFrm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -553,6 +571,7 @@
             this.resJson.ResumeLayout(false);
             this.breakPanel.ResumeLayout(false);
             this.breakPanel.PerformLayout();
+            this.amfContextMenu.ResumeLayout(false);
             this.ResumeLayout(false);
 
         }
@@ -595,6 +614,8 @@
         private System.Windows.Forms.ListView apiList;
         private System.Windows.Forms.Panel selPanel;
         private System.Windows.Forms.Label label9;
+        private System.Windows.Forms.ContextMenuStrip amfContextMenu;
+        private System.Windows.Forms.ToolStripMenuItem copyAmfValueStrip;
     }
 }
 
