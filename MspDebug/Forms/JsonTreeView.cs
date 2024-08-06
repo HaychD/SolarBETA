@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using MSPCS.Extensions;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -71,20 +72,21 @@ namespace MspDebug.Forms
                 else
                 {
                     var value = JsonConvert.SerializeObject(((JValue)tok).Value);
+                    var isHexStr = value.Length > 64 && value.Replace("\"", "").IsHexStr();
                     string name;
 
                     if(tok.Parent != null)
                     {
                         if(tok.Parent.Type == JTokenType.Property)
-                            name = $"{((JProperty)tok.Parent).Name} <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
+                            name = $"{((JProperty)tok.Parent).Name} <{tok.Type}> : {(isHexStr ? value.Substring(0, 64) + "...\"" : value)}";
                         else
-                            name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
+                            name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(isHexStr ? value.Substring(0, 64) + "...\"" : value)}";
                     }
                     else
-                        name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(value.Length > 64 ? value.Substring(0, 64) + "...\"" : value)}";
+                        name = $"[{s.Peek().Inc()}] <{tok.Type}> : {(isHexStr ? value.Substring(0, 64) + "...\"" : value)}";
                     // NEW: store a reference to this token
 
-                    if(value.Length > 64)
+                    if(isHexStr)
                     {
                         TreeNode n = new TreeNode(name)
                         {
@@ -171,13 +173,14 @@ namespace MspDebug.Forms
             // set it
             ((JValue)originalToken).Value = newValue?.Value;
             var serialized = JsonConvert.SerializeObject(((JValue)originalToken).Value);
+            var isHexStr = serialized.Length > 64 && serialized.Replace("\"", "").IsHexStr();
 
             // reset the value incase the value text changed
             e.CancelEdit = true;
             e.Node.Text = $"{e.Node.Text.Substring(0, indSplit + 3)}" +
-                $"{(serialized.Length > 64 ? serialized.Substring(0, 64) + "...\"" : serialized)}";
+                $"{(isHexStr ? serialized.Substring(0, 64) + "...\"" : serialized)}";
 
-            if(serialized.Length > 64)
+            if(isHexStr)
                 e.Node.ToolTipText = serialized;
 
             // fire off notification

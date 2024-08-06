@@ -256,7 +256,7 @@
             // 
             this.label9.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.label9.AutoSize = true;
-            this.label9.Font = new System.Drawing.Font("Consolas", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label9.Font = new System.Drawing.Font("Consolas", 9.75F, System.Drawing.FontStyle.Italic, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.label9.Location = new System.Drawing.Point(179, 217);
             this.label9.Name = "label9";
             this.label9.Size = new System.Drawing.Size(259, 15);
@@ -528,7 +528,7 @@
             // copyAmfValueStrip
             // 
             this.copyAmfValueStrip.Name = "copyAmfValueStrip";
-            this.copyAmfValueStrip.Size = new System.Drawing.Size(180, 22);
+            this.copyAmfValueStrip.Size = new System.Drawing.Size(133, 22);
             this.copyAmfValueStrip.Text = "Copy Value";
             this.copyAmfValueStrip.Click += new System.EventHandler(this.copyAmfValueStrip_Click);
             // 

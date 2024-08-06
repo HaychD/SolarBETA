@@ -13,6 +13,7 @@ using Titanium.Web.Proxy.EventArguments;
 using Titanium.Web.Proxy.Models;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 
 namespace MspDebug.Forms
 {
@@ -27,6 +28,7 @@ namespace MspDebug.Forms
         private ProxyServer proxyServer = null;
         private ExplicitProxyEndPoint explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Any, 8002);
 
+        private TreeNode selectedAmfNode;
         private Dictionary<int, SolarSession> completedSessionData;
         private const string apiFileName = "bpApis.txt";
 
@@ -88,10 +90,16 @@ namespace MspDebug.Forms
                 await ((SolarSession)sess.UserData).ReqBreakpoint.Task;
 
                 // After unpausing the request, check if the data was edited. If so, replace body with the new data.
-                if(((SolarSession)sess.UserData).ReqBody.IsModified() ||((SolarSession)sess.UserData).ReqBody.IsModified(reqJsonTxt.Text))
+                if(((SolarSession)sess.UserData).ReqBody.IsModified() || ((SolarSession)sess.UserData).ReqBody.IsModified(reqJsonTxt.Text))
                 {
-                    ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() }));
+                    var reqChecksum = new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() });
+                    ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, reqChecksum);
                     sess.SetRequestBody(((SolarSession)sess.UserData).ReqBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Request));
+                }
+                else
+                {
+                    var reqChecksum = new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() });
+                    MessageBox.Show($"{reqChecksum} | {((SolarSession)sess.UserData).ReqBody.GetRawAMFHeaderAt(1).Content}");
                 }
 
                 return;
@@ -147,22 +155,37 @@ namespace MspDebug.Forms
 
         private async Task ProxyServer_AfterResponse(object sender, SessionEventArgs sess)
         {
-            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
-                return;
-
-            Invoke((Action)(() =>
+            try
             {
-                apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
+                if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+                    return;
 
-                if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
+                Invoke((Action)(() =>
                 {
-                    breakPanel.Hide();
-                    breakPanel.Update();
-                }
-            }));
+                    apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
 
-            completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
-            await Task.CompletedTask;
+                    if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
+                    {
+                        breakPanel.Hide();
+                        breakPanel.Update();
+
+                        if(resHeadTxt.Text == string.Empty)
+                        {
+                            HandleHeaderRes(((SolarSession)sess.UserData).SessionIndex);
+                            HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
+                            HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                        }
+                    }
+                }));
+
+                completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
+                await Task.CompletedTask;
+            }
+            catch(Exception)
+            {
+                completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
+                await Task.CompletedTask;
+            }
         }
         #endregion
 
@@ -414,12 +437,18 @@ namespace MspDebug.Forms
 
         private void ResAmfTree_NodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
         {
+            reqAmfTree.SelectedNode = null;
+            selectedAmfNode = e.Node;
+
             if(e.Button == MouseButtons.Right)
                 amfContextMenu.Show(resAmfTree, e.Location);
         }
 
         private void ReqAmfTree_NodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
         {
+            resAmfTree.SelectedNode = null;
+            selectedAmfNode = e.Node;
+
             if (e.Button == MouseButtons.Right)
                 amfContextMenu.Show(reqAmfTree, e.Location);
         }
@@ -643,19 +672,14 @@ namespace MspDebug.Forms
 
         private void copyAmfValueStrip_Click(object sender, EventArgs e)
         {
-            if(!(reqAmfTree.SelectedNode is null) || !(reqAmfTree.SelectedNode is null))
+            if(!(selectedAmfNode is null) && selectedAmfNode.Text.Contains(" : "))
             {
-                var node = reqAmfTree.SelectedNode ?? resAmfTree.SelectedNode;
+                if(selectedAmfNode.Text.Length > 64 && selectedAmfNode.Text.Replace("\"", "").IsHexStr())
+                    Clipboard.SetText(selectedAmfNode.ToolTipText);
+                else
+                    Clipboard.SetText(selectedAmfNode.Text.Split(new string[] { " : " }, StringSplitOptions.RemoveEmptyEntries)[1]);
 
-                if(!(node is null))
-                {
-                    if (node.Text.Length > 64)
-                        Clipboard.SetText(node.ToolTipText);
-                    else
-                        Clipboard.SetText(node.Text.Split(new string[] { ": " }, StringSplitOptions.RemoveEmptyEntries)[1]);
-
-                    MessageBox.Show("Copied to clipboard!");
-                }
+                MessageBox.Show("Copied value to clipboard!");
             }
         }
     }
