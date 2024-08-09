@@ -154,19 +154,17 @@ namespace MspDebug.Forms
             }
 
             // types must match(unless it's null)
+            var origType = ((JValue)originalToken).Type;
+            if ((origType == JTokenType.Null) || (newValue.Type == JTokenType.Null))
             {
-                var origType = ((JValue)originalToken).Type;
-                if((origType == JTokenType.Null) ||(newValue.Type == JTokenType.Null))
+                // we are going to skip this conversion because there is no type
+            }
+            else
+            {
+                if (origType != newValue.Type)
                 {
-                    // we are going to skip this conversion because there is no type
-                }
-                else
-                {
-                    if(origType != newValue.Type)
-                    {
-                        e.CancelEdit = true;
-                        return;
-                    }
+                    e.CancelEdit = true;
+                    return;
                 }
             }
 

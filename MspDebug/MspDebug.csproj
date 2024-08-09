@@ -105,6 +105,9 @@
     <Compile Include="Forms\JsonTreeView.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="Forms\JsonTreeView2.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Forms\MainFrm.cs">
       <SubType>Form</SubType>
     </Compile>

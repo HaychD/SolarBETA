@@ -25,30 +25,34 @@ namespace MSPCS.AMF
 
         private AMFMessage DecodeAMF(byte[] body)
         {
-            var message = new AMFMessage();
-            var stream = new MemoryStream(body);
-
             try
             {
-                var deserializer = new AMFDeserializer(stream);
-                message = deserializer.ReadAMFMessage();
-            }
-            catch (DecoderFallbackException)
-            {
-                stream.Position = 0;
+                var message = new AMFMessage();
+                var stream = new MemoryStream(body);
 
-                var reader = new AMFReader(stream)
+                try
                 {
-                    FaultTolerancy = true
-                };
+                    var deserializer = new AMFDeserializer(stream);
+                    message = deserializer.ReadAMFMessage();
+                }
+                catch (DecoderFallbackException)
+                {
+                    stream.Position = 0;
 
-                var data = reader.ReadAMF3Data();
+                    var reader = new AMFReader(stream)
+                    {
+                        FaultTolerancy = true
+                    };
 
-                message = new AMFMessage(3);
-                message.AddBody(new AMFBody(string.Empty, string.Empty, data));
+                    var data = reader.ReadAMF3Data();
+
+                    message = new AMFMessage(3);
+                    message.AddBody(new AMFBody(string.Empty, string.Empty, data));
+                }
+
+                return message;
             }
-
-            return message;
+            catch(Exception) { return null; }
         }
 
         private static object ConvertToDotNetAmfObjs(JToken token)
@@ -152,18 +156,24 @@ namespace MSPCS.AMF
 
         public DesouAMFClient(byte[] amfBytes)
         {
-            amfMessage = DecodeAMF(amfBytes);
-            amfMethod = amfMessage.Bodies[0].Method;
-            jsonObject = DecodeToJsonObj(new FluorineFxConverter());
-            jsonObjectClone = jsonObject.DeepClone();
+            if(!(amfBytes is null))
+            {
+                amfMessage = DecodeAMF(amfBytes);
+                amfMethod = amfMessage.Bodies[0]?.Method ?? null;
+                jsonObject = DecodeToJsonObj(new FluorineFxConverter());
+                jsonObjectClone = jsonObject.DeepClone();
+            }
         }
 
         public DesouAMFClient(ByteArray amfBytes)
         {
-            amfMessage = DecodeAMF(amfBytes.ToArray());
-            amfMethod = amfMessage.Bodies[0].Method;
-            jsonObject = DecodeToJsonObj(new FluorineFxConverter());
-            jsonObjectClone = jsonObject.DeepClone();
+            if(!(amfBytes is null))
+            {
+                amfMessage = DecodeAMF(amfBytes.ToArray());
+                amfMethod = amfMessage.Bodies[0]?.Method ?? null;
+                jsonObject = DecodeToJsonObj(new FluorineFxConverter());
+                jsonObjectClone = jsonObject.DeepClone();
+            }
         }
 
         public DesouAMFClient(AMFMessage amfMsg)
@@ -198,17 +208,27 @@ namespace MSPCS.AMF
 
         public bool IsModified(string jsonToCompare = null)
         {
-            if(!(jsonToCompare is null))
+            try
             {
-                JToken token;
+                if (!(jsonToCompare is null))
+                {
+                    JToken token;
+                    bool modified;
 
-                try { token = JToken.Parse(jsonToCompare); }
-                catch(Exception) { return false; }
+                    try { token = JToken.Parse(jsonToCompare); }
+                    catch (Exception) { return false; }
 
-                return jsonObjectClone.ToString() != (jsonObject = token).ToString();
+                    modified = jsonObjectClone.ToString() != token.ToString();
+
+                    if (modified)
+                        jsonObject = token;
+
+                    return modified;
+                }
+
+                return jsonObjectClone.ToString() != jsonObject.ToString();
             }
-
-            return jsonObjectClone.ToString() != jsonObject.ToString();
+            catch(Exception) { return false; }
         }
 
         public string GetMethod()
@@ -291,7 +311,7 @@ namespace MSPCS.AMF
 
                 return jsonObj;
             }
-            catch (Exception x) { File.WriteAllText($"error_{DateTime.Now}_decoder.txt", x.ToString()); Console.WriteLine("Unable to decode request/response. (This could mean there was a server error on MSPs end)\r\n\r\n" + x.ToString()); return null; }
+            catch (Exception) { return null; }
         }
 
         public JToken DecodeToJsonObjAt(int index = 0, params JsonConverter[] customConverter)
@@ -309,7 +329,7 @@ namespace MSPCS.AMF
 
                 return jsonObj;
             }
-            catch (Exception x) { Console.WriteLine("Unable to decode request/response. (This could mean there was a server error on MSPs end)\r\n\r\n" + x.ToString()); return null; }
+            catch (Exception) { return null; }
         }
 
     }

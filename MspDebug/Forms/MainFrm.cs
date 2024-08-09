@@ -13,7 +13,6 @@ using Titanium.Web.Proxy.EventArguments;
 using Titanium.Web.Proxy.Models;
 using System.IO;
 using System.Linq;
-using System.Xml.Linq;
 
 namespace MspDebug.Forms
 {
@@ -27,6 +26,14 @@ namespace MspDebug.Forms
 
         private ProxyServer proxyServer = null;
         private ExplicitProxyEndPoint explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Any, 8002);
+        private readonly List<string> httpMethodsToIgnore = new List<string>()
+        {
+            "connect",
+            "options",
+            "put",
+            "delete",
+            "trace"
+        };
 
         private TreeNode selectedAmfNode;
         private Dictionary<int, SolarSession> completedSessionData;
@@ -65,7 +72,7 @@ namespace MspDebug.Forms
 
         private async Task ProxyServer_BeforeRequest(object sender, SessionEventArgs sess)
         {
-            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && httpMethodsToIgnore.Contains(sess.HttpClient.Request.Method.ToLower()))
                 return;
 
             var apiMethod = sess.HttpClient.Request.Url.GetAMFMethod();
@@ -74,7 +81,7 @@ namespace MspDebug.Forms
                 FullURI = sess.HttpClient.Request.Url,
                 APIMethod = apiMethod,
                 ReqHeaders = sess.HttpClient.Request.Headers,
-                ReqBody = new DesouAMFClient(await sess.GetRequestBody())
+                ReqBody = new DesouAMFClient(sess.HttpClient.Request.Method.ToLower() == HttpMethod.Post.Method.ToLower() ? await sess.GetRequestBody() : null)
             };
 
             if(bpEnabled && bpList.Contains(apiMethod))
@@ -96,11 +103,6 @@ namespace MspDebug.Forms
                     ((SolarSession)sess.UserData).ReqBody.UpdateHeader("id", false, reqChecksum);
                     sess.SetRequestBody(((SolarSession)sess.UserData).ReqBody.EncodeFromJsonObj(null, AMFEnums.RemotingType.Request));
                 }
-                else
-                {
-                    var reqChecksum = new ChecksumCalculator().createChecksum(new object[] { ((SolarSession)sess.UserData).ReqBody.GetJsonObject() });
-                    MessageBox.Show($"{reqChecksum} | {((SolarSession)sess.UserData).ReqBody.GetRawAMFHeaderAt(1).Content}");
-                }
 
                 return;
             }
@@ -117,12 +119,12 @@ namespace MspDebug.Forms
 
         private async Task ProxyServer_BeforeResponse(object sender, SessionEventArgs sess)
         {
-            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
+            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && httpMethodsToIgnore.Contains(sess.HttpClient.Request.Method.ToLower()))
                 return;
 
             var apiMethod = sess.HttpClient.Request.Url.GetAMFMethod();
             ((SolarSession)sess.UserData).ResHeaders = sess.HttpClient.Response.Headers;
-            ((SolarSession)sess.UserData).ResBody = new DesouAMFClient(await sess.GetResponseBody());
+            ((SolarSession)sess.UserData).ResBody = new DesouAMFClient(sess.HttpClient.Request.Method.ToLower() == HttpMethod.Post.Method.ToLower() ? await sess.GetResponseBody() : null);
 
             if(bpEnabled && bpList.Contains(apiMethod) || !breakRes.Enabled && runComp.Enabled)
             {
@@ -132,9 +134,24 @@ namespace MspDebug.Forms
 
                     if(!breakRes.Enabled && runComp.Enabled)
                     {
+                        MessageBox.Show(sess.HttpClient.Response.ContentType);
                         HandleHeaderRes(((SolarSession)sess.UserData).SessionIndex);
-                        HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
-                        HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+
+                        switch(sess.HttpClient.Response.ContentType)
+                        {
+                            case SolarSession.ContentTypes.APPLICATION_AMF:
+                                HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
+                                HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                                break;
+
+                            case SolarSession.ContentTypes.APPLICATION_JSON:
+                                HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                                break;
+
+                            default:
+                                HandleNonParsedRes();
+                                break;
+                        }
                     }
                 }));
 
@@ -155,58 +172,63 @@ namespace MspDebug.Forms
 
         private async Task ProxyServer_AfterResponse(object sender, SessionEventArgs sess)
         {
-            try
+            if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && httpMethodsToIgnore.Contains(sess.HttpClient.Request.Method.ToLower()))
+                return;
+
+            Invoke((Action)(() =>
             {
-                if(!sess.HttpClient.Request.Url.Contains("mspapis") && !sess.HttpClient.Request.Url.Contains("Gateway.aspx") && sess.HttpClient.Request.Method.ToLower() != HttpMethod.Options.Method.ToLower())
-                    return;
+                apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
 
-                Invoke((Action)(() =>
+                if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
                 {
-                    apiList.Items[((SolarSession)sess.UserData).SessionIndex].Text = ((SolarSession)sess.UserData).APIMethod;
+                    breakPanel.Hide();
+                    breakPanel.Update();
 
-                    if(breakPanel.Visible && apiList.Items[((SolarSession)sess.UserData).SessionIndex].Selected)
+                    if(resHeadTxt.Text == string.Empty)
                     {
-                        breakPanel.Hide();
-                        breakPanel.Update();
+                        HandleHeaderRes(((SolarSession)sess.UserData).SessionIndex);
 
-                        if(resHeadTxt.Text == string.Empty)
+                        switch(sess.HttpClient.Response.ContentType)
                         {
-                            HandleHeaderRes(((SolarSession)sess.UserData).SessionIndex);
-                            HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
-                            HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                            case SolarSession.ContentTypes.APPLICATION_AMF:
+                                HandleAMFRes(((SolarSession)sess.UserData).SessionIndex);
+                                HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                                break;
+
+                            case SolarSession.ContentTypes.APPLICATION_JSON:
+                                HandleJSONRes(((SolarSession)sess.UserData).SessionIndex);
+                                break;
+
+                            default:
+                                HandleNonParsedRes();
+                                break;
                         }
                     }
-                }));
+                }
+            }));
 
-                completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
-                await Task.CompletedTask;
-            }
-            catch(Exception)
-            {
-                completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
-                await Task.CompletedTask;
-            }
+            completedSessionData[((SolarSession)sess.UserData).SessionIndex] = (SolarSession)sess.UserData;
+            await Task.Delay(1);
         }
         #endregion
 
         #region HandlerStuff
-        private void HandleEmptyReq()
+        private void HandleNonParsedReq()
         {
-            reqHeadTxt.Text = "";
             reqAmfTree.LabelEdit = false;
             reqAmfTree.Nodes.Clear();
-            reqJsonTxt.Text = "";
-
-            selPanel.Show();
-            selPanel.Update();
+            reqJsonTxt.ReadOnly = true;
+            reqJsonTxt.Text = "N/A";
+            reqAmfTree.Nodes.Add("- N/A");
         }
 
-        private void HandleEmptyRes()
+        private void HandleNonParsedRes()
         {
-            resHeadTxt.Text = "";
             resAmfTree.LabelEdit = false;
             resAmfTree.Nodes.Clear();
-            resJsonTxt.Text = "";
+            resJsonTxt.ReadOnly = true;
+            resJsonTxt.Text = "N/A";
+            resAmfTree.Nodes.Add("- N/A");
         }
 
         private void HandleHeaderReq(int sessionIndex)
@@ -223,12 +245,16 @@ namespace MspDebug.Forms
             }
 
             var uSess = (SolarSession)((SessionEventArgs)apiList.Items[sessionIndex].Tag).UserData;
-            reqHeadTxt.Text = $"URL : {uSess.FullURI}\n";
+            
+            if(!(uSess.ReqHeaders is null))
+            {
+                reqHeadTxt.Text = $"URL : {uSess.FullURI}\n";
 
-            foreach(var headerData in uSess.ReqHeaders.Headers)
-                reqHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
+                foreach(var headerData in uSess.ReqHeaders.Headers)
+                    reqHeadTxt.Text += $"{headerData.Key} : {headerData.Value.Value}\n";
 
-            reqHeadTxt.Text = reqHeadTxt.Text.Remove(reqHeadTxt.TextLength - 1, 1);
+                reqHeadTxt.Text = reqHeadTxt.Text.Remove(reqHeadTxt.TextLength - 1, 1);
+            }
         }
 
         private void HandleAMFReq(int sessionIndex)
@@ -567,36 +593,38 @@ namespace MspDebug.Forms
             {
                 var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
                 int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
-                HandleHeaderReq(sessionIndex);
-                HandleHeaderRes(sessionIndex);
 
                 switch(sess.HttpClient.Request.ContentType)
                 {
                     case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleHeaderReq(sessionIndex);
                         HandleAMFReq(sessionIndex);
                         HandleJSONReq(sessionIndex);
                         break;
 
                     case SolarSession.ContentTypes.APPLICATION_JSON:
                         // Reading json apis coming soon...
+                        HandleHeaderReq(sessionIndex);
                         HandleJSONReq(sessionIndex);
                         break;
 
-                    default: HandleEmptyReq(); HandleEmptyRes(); return;
+                    default: HandleHeaderReq(sessionIndex); HandleNonParsedReq(); HandleNonParsedRes(); return;
                 }
 
                 switch(sess.HttpClient.Response.ContentType)
                 {
                     case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleHeaderRes(sessionIndex);
                         HandleAMFRes(sessionIndex);
                         HandleJSONRes(sessionIndex);
                         break;
 
                     case SolarSession.ContentTypes.APPLICATION_JSON:
+                        HandleHeaderRes(sessionIndex);
                         HandleJSONRes(sessionIndex);
                         break;
 
-                    default: HandleEmptyRes(); break;
+                    default: HandleHeaderRes(sessionIndex); HandleNonParsedRes(); break;
                 }
 
                 selPanel.Hide();
@@ -614,12 +642,11 @@ namespace MspDebug.Forms
             {
                 var sess = (SessionEventArgs)apiList.SelectedItems[0].Tag;
                 int sessionIndex = apiList.Items.IndexOf(apiList.SelectedItems[0]);
-                HandleHeaderReq(sessionIndex);
-                HandleHeaderRes(sessionIndex);
 
                 switch(sess.HttpClient.Request.ContentType)
                 {
                     case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleHeaderReq(sessionIndex);
                         HandleAMFReq(sessionIndex);
                         HandleJSONReq(sessionIndex);
                         reqTab.SelectTab("reqAmf");
@@ -627,27 +654,30 @@ namespace MspDebug.Forms
 
                     case SolarSession.ContentTypes.APPLICATION_JSON:
                         // Reading json apis coming soon...
+                        HandleHeaderReq(sessionIndex);
                         HandleJSONReq(sessionIndex);
                         reqTab.SelectTab("reqJson");
                         break;
 
-                    default: HandleEmptyReq(); HandleEmptyRes(); return;
+                    default: HandleHeaderReq(sessionIndex); HandleNonParsedReq(); HandleNonParsedRes(); return;
                 }
 
                 switch(sess.HttpClient.Response.ContentType)
                 {
                     case SolarSession.ContentTypes.APPLICATION_AMF:
+                        HandleHeaderRes(sessionIndex);
                         HandleAMFRes(sessionIndex);
                         HandleJSONRes(sessionIndex);
                         resTab.SelectTab("resAmf");
                         break;
 
                     case SolarSession.ContentTypes.APPLICATION_JSON:
+                        HandleHeaderRes(sessionIndex);
                         HandleJSONRes(sessionIndex);
                         resTab.SelectTab("resJson");
                         break;
 
-                    default: HandleEmptyRes(); break;
+                    default: HandleHeaderRes(sessionIndex); HandleNonParsedRes(); break;
                 }
 
                 selPanel.Hide();
