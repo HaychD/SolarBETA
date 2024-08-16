@@ -21,8 +21,8 @@ namespace MspDebug.Forms
 
         private List<string> bpList;
         private bool bpEnabled = false;
-        private JsonTreeView reqAmfTree;
-        private JsonTreeView resAmfTree;
+        private JsonTreeView2 reqAmfTree;
+        private JsonTreeView2 resAmfTree;
 
         private ProxyServer proxyServer = null;
         private ExplicitProxyEndPoint explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Any, 8002);
@@ -425,7 +425,7 @@ namespace MspDebug.Forms
             CheckForIllegalCrossThreadCalls = false;
 
             // Initialize tree data
-            reqAmfTree = new JsonTreeView
+            reqAmfTree = new JsonTreeView2
             {
                 BackColor = System.Drawing.SystemColors.Control,
                 Dock = DockStyle.Fill,
@@ -435,7 +435,7 @@ namespace MspDebug.Forms
                 Size = new System.Drawing.Size(595, 170),
                 TabIndex = 0
             };
-            resAmfTree = new JsonTreeView
+            resAmfTree = new JsonTreeView2
             {
                 BackColor = System.Drawing.SystemColors.Control,
                 Dock = DockStyle.Fill,
@@ -702,12 +702,12 @@ namespace MspDebug.Forms
 
         private void copyAmfValueStrip_Click(object sender, EventArgs e)
         {
-            if(!(selectedAmfNode is null) && selectedAmfNode.Text.Contains(" : "))
+            if(!(selectedAmfNode is null))
             {
                 if(selectedAmfNode.Text.Length > 64 && selectedAmfNode.Text.Replace("\"", "").IsHexStr())
                     Clipboard.SetText(selectedAmfNode.ToolTipText);
                 else
-                    Clipboard.SetText(selectedAmfNode.Text.Split(new string[] { " : " }, StringSplitOptions.RemoveEmptyEntries)[1]);
+                    Clipboard.SetText(selectedAmfNode.Text);
 
                 MessageBox.Show("Copied value to clipboard!");
             }
